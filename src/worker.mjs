@@ -5,6 +5,7 @@
 const TIMEZONE = 'America/New_York';
 const RANGES = [7, 30, 90];
 const DAY_MS = 24 * 60 * 60 * 1000;
+const RECENT_GAMES = 25;
 
 const dayFormat = new Intl.DateTimeFormat('en-CA', {
     timeZone: TIMEZONE, year: 'numeric', month: '2-digit', day: '2-digit',
@@ -19,6 +20,43 @@ async function partyGame(db, firstDay) {
         rows(db, 'SELECT day, games AS n FROM daily_games WHERE day >= ?', firstDay),
     ]);
     return { players: toMap(players), games: toMap(games) };
+}
+
+// Sorted! also keeps a record of each game. Nicknames go blank after 30 days.
+async function sortedDetails(db, firstDay) {
+    const [[totals], modes, moods, games, players] = await Promise.all([
+        rows(
+            db,
+            `SELECT COUNT(*) AS games, COALESCE(SUM(finished), 0) AS finished, AVG(players) AS players,
+                    AVG(CASE WHEN finished THEN seconds END) AS seconds
+               FROM games WHERE day >= ?`,
+            firstDay,
+        ),
+        rows(db, 'SELECT mode AS name, COUNT(*) AS n FROM games WHERE day >= ? GROUP BY mode ORDER BY n DESC, mode', firstDay),
+        rows(db, 'SELECT mood AS name, COUNT(*) AS n FROM games WHERE day >= ? GROUP BY mood ORDER BY n DESC, mood', firstDay),
+        rows(
+            db,
+            `SELECT id, started_at, players, rounds, mood, mode, seconds, finished, team_scores
+               FROM games WHERE day >= ? ORDER BY started_at DESC LIMIT ${RECENT_GAMES}`,
+            firstDay,
+        ),
+        rows(
+            db,
+            `SELECT game_id, name, score, team, won FROM game_players
+              WHERE game_id IN (SELECT id FROM games WHERE day >= ? ORDER BY started_at DESC LIMIT ${RECENT_GAMES})
+              ORDER BY won DESC, score DESC, seat`,
+            firstDay,
+        ),
+    ]);
+    return {
+        totals, modes, moods,
+        recent: games.map(({ id, players: count, team_scores, ...game }) => ({
+            ...game,
+            count,
+            teamScores: team_scores && JSON.parse(team_scores),
+            players: players.filter((p) => p.game_id === id).map(({ game_id, ...player }) => player),
+        })),
+    };
 }
 
 // Daily Battle's own schema (apps/server/migrations in its repo). A person is an
@@ -53,7 +91,7 @@ const GAMES = [
         gamesLabel: 'Multiplayer games', adminUrl: 'https://battle.peanutbuilds.com/#admin',
         note: 'Players include the solo daily game, lessons and trainer.',
     },
-    { id: 'sorted', name: 'Sorted!', url: 'https://sorted.peanutbuilds.com', binding: 'SORTED_DB', read: partyGame, gamesLabel: 'Games' },
+    { id: 'sorted', name: 'Sorted!', url: 'https://sorted.peanutbuilds.com', binding: 'SORTED_DB', read: partyGame, readDetails: sortedDetails, gamesLabel: 'Games' },
     { id: 'in-on-it', name: 'In On It', url: 'https://inonit.peanutbuilds.com', binding: 'IN_ON_IT_DB', read: partyGame, gamesLabel: 'Games' },
 ];
 
@@ -62,10 +100,17 @@ export async function getStats(env, numDays, now = Date.now()) {
     const days = Array.from({ length: numDays }, (_, i) =>
         new Date(end - (numDays - 1 - i) * DAY_MS).toISOString().slice(0, 10)
     );
-    const games = await Promise.all(GAMES.map(async ({ binding, read, ...info }) => {
+    const games = await Promise.all(GAMES.map(async ({ binding, read, readDetails, ...info }) => {
         try {
-            const { players, games } = await read(env[binding], days[0]);
-            return { ...info, players: days.map((d) => players.get(d) || 0), games: days.map((d) => games.get(d) || 0) };
+            const [{ players, games }, details] = await Promise.all([
+                read(env[binding], days[0]),
+                // Shown below the chart, so a failure here shouldn't hide the chart
+                readDetails?.(env[binding], days[0]).catch((err) => {
+                    console.error(`Failed to load ${info.id} games:`, err);
+                    return { error: 'Could not load the list of games.' };
+                }),
+            ]);
+            return { ...info, details, players: days.map((d) => players.get(d) || 0), games: days.map((d) => games.get(d) || 0) };
         } catch (err) {
             // One broken database shouldn't hide the other games
             console.error(`Failed to load ${info.id}:`, err);

@@ -1,6 +1,6 @@
 # peanut-landing
 
-The landing page at peanutbuilds.com, and a shared admin page at `/admin` with daily players and games for Sorted!, In On It and Daily Battle.
+The landing page at peanutbuilds.com, and a shared admin page at `/admin` with daily players and games for Sorted!, In On It and Daily Battle, plus the details of each Sorted! game.
 
 - `index.html`: landing page
 - `admin.html`: admin page
