@@ -1,9 +1,19 @@
-// Static-assets deploy of the landing page (no Worker script).
+// The landing page (static files), plus a Worker for /api/ that serves the
+// shared games admin page (admin.html, at /admin).
 // .assetsignore keeps repo files out of the upload.
 {
   "name": "peanut-landing",
   "compatibility_date": "2026-10-01",
+  "main": "./src/worker.mjs",
   "assets": {
     "directory": "./",
+    // Only /api/ reaches the Worker; everything else is a static file.
+    "run_worker_first": ["/api/*"],
   },
+  // Each game's stats, only ever read here. The games own the schemas.
+  "d1_databases": [
+    { "binding": "SORTED_DB", "database_name": "sorted-stats", "database_id": "813b5ea0-1457-4df0-8f7b-35f1de651faf" },
+    { "binding": "IN_ON_IT_DB", "database_name": "in-on-it-stats", "database_id": "702d5041-be9b-4091-94e2-049570a06697" },
+    { "binding": "DAILY_BATTLE_DB", "database_name": "daily-battle-stats", "database_id": "0b086e55-3549-4b79-8208-a31ceb79f6bd" },
+  ],
 }
