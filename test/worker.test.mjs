@@ -16,6 +16,9 @@ function fakeD1(schema) {
 const PARTY = `
     CREATE TABLE daily_players (day TEXT NOT NULL, player_id TEXT NOT NULL, PRIMARY KEY (day, player_id)) WITHOUT ROWID;
     CREATE TABLE daily_games (day TEXT PRIMARY KEY, games INTEGER NOT NULL);`;
+const SORTED = `${PARTY}
+    CREATE TABLE games (id TEXT PRIMARY KEY, day TEXT NOT NULL, started_at TEXT NOT NULL, players INTEGER NOT NULL, rounds INTEGER NOT NULL, mood TEXT NOT NULL, mode TEXT NOT NULL, timer INTEGER NOT NULL, seconds INTEGER, finished INTEGER NOT NULL DEFAULT 0, team_scores TEXT);
+    CREATE TABLE game_players (game_id TEXT NOT NULL, seat INTEGER NOT NULL, name TEXT, score INTEGER, team INTEGER, won INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (game_id, seat)) WITHOUT ROWID;`;
 const BATTLE = `
     CREATE TABLE games (id TEXT PRIMARY KEY, started_at INTEGER NOT NULL);
     CREATE TABLE players (id TEXT PRIMARY KEY, account_key TEXT);
@@ -23,9 +26,15 @@ const BATTLE = `
 
 const makeEnv = () => ({
     ADMIN_PASSWORD: 'pw',
-    SORTED_DB: fakeD1(`${PARTY}
+    SORTED_DB: fakeD1(`${SORTED}
         INSERT INTO daily_players VALUES ('2026-12-22', 'a'), ('2026-12-22', 'b'), ('2026-12-20', 'a'), ('2026-01-01', 'old');
-        INSERT INTO daily_games VALUES ('2026-12-22', 3);`),
+        INSERT INTO daily_games VALUES ('2026-12-22', 3);
+        INSERT INTO games VALUES ('s1', '2026-12-21', '2026-12-21T20:00:00Z', 3, 2, 'mix', 'solo', 60, 1200, 1, NULL),
+            ('s2', '2026-12-22', '2026-12-22T20:00:00Z', 4, 5, 'mix', 'teams', 60, 100, 0, '[4,7]'),
+            ('s3', '2026-12-22', '2026-12-22T21:00:00Z', 2, 1, 'new_friends', 'coop', 60, NULL, 0, NULL),
+            ('old', '2026-01-01', '2026-01-01T20:00:00Z', 9, 1, 'mix', 'solo', 60, 9, 1, NULL);
+        INSERT INTO game_players VALUES ('s1', 0, 'Ana', 5, NULL, 0), ('s1', 1, NULL, 9, NULL, 1), ('s1', 2, 'Cy', 7, NULL, 0),
+            ('s2', 0, 'Di', 3, 1, 0), ('old', 0, 'Zed', 1, NULL, 1);`),
     IN_ON_IT_DB: fakeD1(PARTY),
     DAILY_BATTLE_DB: fakeD1(`${BATTLE}
         INSERT INTO players VALUES ('phone', 'ann'), ('laptop', 'ann'), ('guest', NULL);
@@ -54,6 +63,25 @@ test('one failing database does not hide the others', async (t) => {
     t.mock.method(console, 'error', () => {});
     const { games } = await getStats({ ...makeEnv(), IN_ON_IT_DB: undefined }, 7, NOW);
     assert.deepEqual(games.filter((g) => g.error).map((g) => g.id), ['in-on-it']);
+});
+
+test('Sorted! shows totals and the latest games in the range, best score first', async () => {
+    const { games } = await getStats(makeEnv(), 7, NOW);
+    const { totals, modes, moods, recent } = games[1].details;
+    assert.deepEqual({ ...totals }, { games: 3, finished: 1, players: 3, seconds: 1200 });
+    assert.equal(modes.length, 3);
+    assert.deepEqual(moods.map((m) => [m.name, m.n]), [['mix', 2], ['new_friends', 1]]);
+    assert.deepEqual(recent.map((g) => g.started_at.slice(8, 13)), ['22T21', '22T20', '21T20']);
+    assert.deepEqual(recent[1].teamScores, [4, 7]);
+    assert.deepEqual(recent[2].players.map((p) => [p.name, p.score, p.won]), [[null, 9, 1], ['Cy', 7, 0], ['Ana', 5, 0]]);
+    assert.ok(!('details' in games[2]) || games[2].details === undefined);
+});
+
+test('missing game records do not hide the daily chart', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    const { games } = await getStats({ ...makeEnv(), SORTED_DB: fakeD1(PARTY) }, 7, NOW);
+    assert.equal(games[1].error, undefined);
+    assert.ok(games[1].details.error);
 });
 
 test('needs the right password', async () => {

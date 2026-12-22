@@ -44,6 +44,17 @@
         .slot.active .bar { background: var(--bar-active); }
         .date { position: absolute; top: 100%; margin-top: .4rem; transform: translateX(-50%); }
         .tip { position: absolute; bottom: 100%; margin-bottom: .5rem; transform: translateX(-50%); background: var(--ink); color: #fff; border-radius: .5rem; padding: .25rem .7rem; font-size: .8125rem; white-space: nowrap; pointer-events: none; }
+        h3 { font-size: 1rem; margin: 0; padding-top: 1rem; }
+        .games { margin-top: .75rem; }
+        .games details { border-top: 1px solid var(--line); }
+        .games summary { cursor: pointer; padding: .6rem 0; list-style: none; }
+        .games summary::-webkit-details-marker { display: none; }
+        .games summary .row { flex-wrap: nowrap; }
+        .games summary .row span:last-child::after { content: ' ▾'; }
+        .games [open] summary .row span:last-child::after { content: ' ▴'; }
+        .games ul { list-style: none; margin: 0 0 .75rem; padding: 0; }
+        .games li { display: flex; justify-content: space-between; gap: 1rem; font-variant-numeric: tabular-nums; }
+        .games .won { font-weight: 600; }
         .scroll { overflow-x: auto; }
         table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
         th, td { padding: .45rem .5rem; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
@@ -153,7 +164,53 @@
         const stat = (label, value) =>
             el('div', {}, el('dt', {}, label), el('dd', {}, value.toLocaleString()));
 
-        function gameCard(game, days) {
+        const MODES = { solo: 'Solo', teams: 'Teams', coop: 'Two-player' };
+        const MOODS = { mix: 'Mix', new_friends: 'New Friends', close_friends: 'Close Friends' };
+        const TEAMS = ['Blue Team', 'Red Team'];
+        const minutes = (seconds) => seconds < 60 ? '<1 min' : `${Math.round(seconds / 60)} min`;
+        const breakdown = (list, names) => list.map(({ name, n }) => `${names[name] ?? name} ${n}`).join(', ');
+
+        function outcome(game) {
+            if (game.seconds !== null) return `${game.finished ? '' : 'Ended early, '}${minutes(game.seconds)}`;
+            // No end was saved: it's still going, or a restart cut it off
+            return Date.now() - Date.parse(game.started_at) < 3 * 60 * 60 * 1000 ? 'In progress' : 'Cut off';
+        }
+
+        function recentGame(game, timezone) {
+            const when = new Date(game.started_at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: timezone });
+            const rounds = game.mode === 'teams' ? `${plural(game.rounds, 'turn')} per team` : plural(game.rounds, 'round');
+            const line = (name, score, won) => el('li', { className: won ? 'won' : '' },
+                el('span', {}, name), el('span', {}, score === null ? '' : score.toLocaleString()));
+            const player = (p) => line(p.name ?? 'Name deleted', p.score, p.won);
+            const lists = game.mode === 'teams'
+                ? TEAMS.map((name, team) => {
+                    const members = game.players.filter((p) => p.team === team);
+                    return el('ul', {}, line(name, game.teamScores?.[team] ?? null, members.some((p) => p.won)),
+                        ...members.map((p) => player({ ...p, won: 0 })));
+                })
+                : [el('ul', {}, ...game.players.map(player))];
+            return el('details', {},
+                el('summary', {},
+                    el('div', { className: 'row' }, el('span', {}, when), el('span', { className: 'muted' }, outcome(game))),
+                    el('div', { className: 'muted' }, [plural(game.count, 'player'), MODES[game.mode] ?? game.mode, rounds, MOODS[game.mood] ?? game.mood].join(' · '))),
+                ...lists);
+        }
+
+        function gameDetails({ error, totals, modes, moods, recent }, timezone) {
+            if (error) return el('p', { role: 'alert' }, error);
+            if (!totals.games) return el('p', { className: 'muted' }, 'No games recorded in this range yet.');
+            return el('div', {},
+                el('h3', {}, 'Game details'),
+                el('dl', { className: 'stats' },
+                    stat('Players per game', Math.round(totals.players * 10) / 10),
+                    stat('Average length', totals.seconds === null ? '–' : minutes(totals.seconds)),
+                    stat('Finished', `${totals.finished} of ${totals.games}`)),
+                el('p', { className: 'muted' }, breakdown(modes, MODES), el('br'), breakdown(moods, MOODS)),
+                el('h3', {}, 'Recent games'),
+                el('div', { className: 'games' }, ...recent.map((g) => recentGame(g, timezone))));
+        }
+
+        function gameCard(game, days, timezone) {
             const heading = el('div', { className: 'row' },
                 el('h2', {}, el('a', { href: game.url }, game.name)),
                 game.adminUrl ? el('a', { href: game.adminUrl, className: 'muted' }, 'Detailed stats') : null);
@@ -168,7 +225,8 @@
                     stat('Players today', game.players.at(-1)),
                     stat(`Average per day, last ${plural(tracked.length, 'day')}`, average),
                     stat(`${game.gamesLabel}, last ${days.length} days`, sum(game.games))),
-                chart(game, days));
+                chart(game, days),
+                game.details ? gameDetails(game.details, timezone) : null);
         }
 
         function table(games, days) {
@@ -183,7 +241,7 @@
 
         function render({ days, games, timezone }) {
             $('content').replaceChildren(
-                ...games.map((g) => gameCard(g, days)),
+                ...games.map((g) => gameCard(g, days, timezone)),
                 table(games, days),
                 el('p', { className: 'muted' },
                     `Days are in ${timezone.replace('_', ' ')} time, except Daily Battle players, who are counted by their own local date. ` +
