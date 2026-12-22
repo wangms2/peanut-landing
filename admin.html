@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <title>Games admin</title>
+    <link rel="icon" type="image/png" href="/peanut.png" />
+    <style>
+        :root { --ink: #2C2C2C; --muted: #6B6864; --line: #E9E4DB; --bar: #B87A1E; --bar-active: #8A5A12; }
+        * { box-sizing: border-box; }
+        [hidden] { display: none !important; }
+        body { margin: 0; background: #FAF7F2; color: var(--ink); font: 16px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
+        main { max-width: 60rem; margin: 0 auto; padding: 2rem 1rem 4rem; }
+        h1 { font-size: 1.5rem; margin: 0; }
+        h2 { font-size: 1.125rem; margin: 0; }
+        a { color: #8A5A12; }
+        button, input { font: inherit; }
+        button { cursor: pointer; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: .5rem; padding: .4rem .9rem; }
+        button[aria-pressed="true"], .primary { background: var(--ink); border-color: var(--ink); color: #fff; }
+        button:disabled { opacity: .5; cursor: default; }
+        .card { background: #fff; border: 1px solid var(--line); border-radius: 1rem; padding: 1.25rem; margin-top: 1.25rem; }
+        .row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .5rem 1rem; }
+        .muted { color: var(--muted); font-size: .875rem; }
+        #login { max-width: 22rem; margin: 15vh auto 0; }
+        #login input { width: 100%; margin: 1rem 0; padding: .6rem .8rem; border: 1px solid #B5AFA5; border-radius: .5rem; }
+        #login .primary { width: 100%; }
+        #ranges { display: flex; gap: .5rem; margin-top: 1.25rem; }
+        #content { transition: opacity .15s; }
+        #content.loading { opacity: .5; }
+        .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin: .75rem 0 0; }
+        .stats dt { color: var(--muted); font-size: .875rem; }
+        .stats dd { margin: 0; font-size: 1.75rem; font-weight: 600; line-height: 1.2; }
+        .stats > div { display: flex; flex-direction: column; justify-content: space-between; }
+        .plot { position: relative; height: 9rem; margin: 3.5rem .75rem 1.75rem 2.5rem; }
+        .grid { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line); }
+        .grid span { position: absolute; right: 100%; margin-right: .5rem; transform: translateY(-50%); }
+        .axis { font-size: .75rem; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .bars { position: absolute; inset: 0; display: flex; }
+        .slot { flex: 1; min-width: 0; height: 100%; display: flex; align-items: flex-end; justify-content: center; padding: 0 1px; outline: none; }
+        .slot:focus-visible { background: rgba(0, 0, 0, .06); }
+        .bar { width: 100%; max-width: 24px; background: var(--bar); border-radius: 4px 4px 0 0; }
+        .slot.active .bar { background: var(--bar-active); }
+        .date { position: absolute; top: 100%; margin-top: .4rem; transform: translateX(-50%); }
+        .tip { position: absolute; bottom: 100%; margin-bottom: .5rem; transform: translateX(-50%); background: var(--ink); color: #fff; border-radius: .5rem; padding: .25rem .7rem; font-size: .8125rem; white-space: nowrap; pointer-events: none; }
+        .scroll { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+        th, td { padding: .45rem .5rem; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+        th:first-child, td:first-child { text-align: left; padding-left: 0; }
+        th { color: var(--muted); font-size: .875rem; font-weight: 500; }
+    </style>
+</head>
+
+<body>
+    <main>
+        <form id="login" class="card">
+            <h1>Games admin</h1>
+            <input id="password" type="password" aria-label="Password" placeholder="Password" autocomplete="current-password" required />
+            <button class="primary">Log in</button>
+            <p id="loginError" role="alert"></p>
+        </form>
+
+        <div id="dashboard" hidden>
+            <div class="row">
+                <h1>Games admin</h1>
+                <button id="logout" type="button">Log out</button>
+            </div>
+            <div id="ranges">
+                <button type="button" data-days="7">7 days</button>
+                <button type="button" data-days="30">30 days</button>
+                <button type="button" data-days="90">90 days</button>
+            </div>
+            <p id="error" role="alert"></p>
+            <div id="content"></div>
+        </div>
+    </main>
+
+    <script type="module">
+        const KEY = 'peanut_adminPassword';
+        const $ = (id) => document.getElementById(id);
+        let password = sessionStorage.getItem(KEY) || '';
+        let range = 30;
+        let latest = 0;
+
+        // Builds an element; strings become text nodes, never HTML
+        function el(tag, props = {}, ...children) {
+            const node = document.createElement(tag);
+            for (const [k, v] of Object.entries(props)) {
+                if (k === 'style') Object.assign(node.style, v);
+                else if (k in node) node[k] = v;
+                else node.setAttribute(k, v);
+            }
+            node.append(...children.filter((c) => c != null));
+            return node;
+        }
+
+        const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
+        const sum = (list) => list.reduce((a, b) => a + b, 0);
+        // Dates are plain calendar days; format in UTC so they never shift
+        const formatDay = (day) =>
+            new Date(day).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
+
+        // Smallest 1/2/5 x 10^n step that covers max in at most 4 intervals
+        function getTicks(max) {
+            const target = Math.max(max, 4) / 4;
+            const magnitude = 10 ** Math.floor(Math.log10(target));
+            const step = [1, 2, 5, 10].map((m) => m * magnitude).find((s) => s >= target);
+            return Array.from({ length: Math.ceil(Math.max(max, 4) / step) + 1 }, (_, i) => i * step);
+        }
+
+        function chart(game, days) {
+            const ticks = getTicks(Math.max(...game.players));
+            const top = ticks.at(-1);
+            const labelEvery = Math.ceil(days.length / 5);
+            const center = (i) => ((i + 0.5) / days.length) * 100;
+            const plot = el('div', { className: 'plot' });
+            const bars = el('div', { className: 'bars' });
+            const tip = el('div', { className: 'tip', hidden: true });
+
+            for (const t of ticks) {
+                plot.append(el('div', { className: 'grid', style: { bottom: `${(t / top) * 100}%` } },
+                    el('span', { className: 'axis' }, t.toLocaleString())));
+            }
+            const clear = () => {
+                bars.querySelector('.active')?.classList.remove('active');
+                tip.hidden = true;
+            };
+            days.forEach((day, i) => {
+                const text = `${plural(game.players[i], 'player')}, ${plural(game.games[i], 'game')}`;
+                const slot = el('div', { className: 'slot', role: 'img', tabIndex: 0, 'aria-label': `${formatDay(day)}: ${text}` },
+                    el('div', { className: 'bar', style: { height: `${(game.players[i] / top) * 100}%` } }));
+                const show = () => {
+                    clear();
+                    slot.classList.add('active');
+                    tip.replaceChildren(el('strong', {}, plural(game.players[i], 'player')),
+                        el('div', {}, `${formatDay(day)}, ${plural(game.games[i], 'game')}`));
+                    tip.style.left = `clamp(3.5rem, ${center(i)}%, calc(100% - 3.5rem))`;
+                    tip.hidden = false;
+                };
+                for (const event of ['pointerenter', 'pointerdown', 'focus']) slot.addEventListener(event, show);
+                slot.addEventListener('blur', clear);
+                bars.append(slot);
+                if ((days.length - 1 - i) % labelEvery === 0) {
+                    plot.append(el('span', { className: 'axis date', style: { left: `${center(i)}%` } }, formatDay(day)));
+                }
+            });
+            bars.addEventListener('pointerleave', clear);
+            plot.append(bars, tip);
+            return plot;
+        }
+
+        const stat = (label, value) =>
+            el('div', {}, el('dt', {}, label), el('dd', {}, value.toLocaleString()));
+
+        function gameCard(game, days) {
+            const heading = el('div', { className: 'row' },
+                el('h2', {}, el('a', { href: game.url }, game.name)),
+                game.adminUrl ? el('a', { href: game.adminUrl, className: 'muted' }, 'Detailed stats') : null);
+            if (game.error) return el('section', { className: 'card' }, heading, el('p', { role: 'alert' }, game.error));
+
+            // Start at the first day with players so days before tracking don't drag the average down
+            const tracked = game.players.slice(Math.max(0, game.players.findIndex((n) => n > 0)));
+            const average = Math.round((sum(tracked) / tracked.length) * 10) / 10;
+            return el('section', { className: 'card' }, heading,
+                game.note ? el('div', { className: 'muted' }, game.note) : null,
+                el('dl', { className: 'stats' },
+                    stat('Players today', game.players.at(-1)),
+                    stat(`Average per day, last ${plural(tracked.length, 'day')}`, average),
+                    stat(`${game.gamesLabel}, last ${days.length} days`, sum(game.games))),
+                chart(game, days));
+        }
+
+        function table(games, days) {
+            const ok = games.filter((g) => !g.error);
+            return el('section', { className: 'card' },
+                el('h2', {}, 'Players per day'),
+                el('div', { className: 'scroll' }, el('table', {},
+                    el('thead', {}, el('tr', {}, el('th', {}, 'Date'), ...ok.map((g) => el('th', {}, g.name)))),
+                    el('tbody', {}, ...days.map((day, i) => el('tr', {}, el('td', {}, formatDay(day)),
+                        ...ok.map((g) => el('td', {}, g.players[i].toLocaleString())))).reverse()))));
+        }
+
+        function render({ days, games, timezone }) {
+            $('content').replaceChildren(
+                ...games.map((g) => gameCard(g, days)),
+                table(games, days),
+                el('p', { className: 'muted' },
+                    `Days are in ${timezone.replace('_', ' ')} time, except Daily Battle players, who are counted by their own local date. ` +
+                    'Someone who plays two games counts once in each. Each chart has its own scale.'));
+        }
+
+        function showLogin(message = '') {
+            sessionStorage.removeItem(KEY);
+            password = '';
+            $('content').replaceChildren();
+            $('dashboard').hidden = true;
+            $('login').hidden = false;
+            $('loginError').textContent = message;
+            $('password').value = '';
+            $('password').focus();
+        }
+
+        async function load(days) {
+            const request = ++latest;
+            const showError = (message) => { $($('dashboard').hidden ? 'loginError' : 'error').textContent = message; };
+            showError('');
+            $('content').classList.add('loading');
+            try {
+                const res = await fetch(`/api/admin/stats?days=${days}`, { headers: { Authorization: `Bearer ${password}` } });
+                const body = await res.json();
+                if (request !== latest) return;
+                if (res.status === 401) return showLogin(body.error);
+                if (!res.ok) return showError(body.error);
+                range = days;
+                sessionStorage.setItem(KEY, password);
+                $('login').hidden = true;
+                $('dashboard').hidden = false;
+                for (const b of $('ranges').children) b.setAttribute('aria-pressed', Number(b.dataset.days) === range);
+                render(body);
+            } catch {
+                if (request === latest) showError('Could not load the stats. Try again.');
+            } finally {
+                if (request === latest) $('content').classList.remove('loading');
+            }
+        }
+
+        $('login').addEventListener('submit', (e) => {
+            e.preventDefault();
+            password = $('password').value;
+            load(range);
+        });
+        $('logout').addEventListener('click', () => { latest++; showLogin(); });
+        $('ranges').addEventListener('click', (e) => {
+            if (e.target.dataset.days) load(Number(e.target.dataset.days));
+        });
+        if (password) load(range);
+    </script>
+</body>
+
+</html>

@@ -1,4 +1,10 @@
 .git
 .wrangler
+.dev.vars
 .assetsignore
+.gitignore
 wrangler.jsonc
+README.md
+src
+test
+node_modules
