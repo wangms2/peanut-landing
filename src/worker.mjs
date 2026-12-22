@@ -46,14 +46,15 @@ async function dailyBattle(db, firstDay) {
 
 const toMap = (list) => new Map(list.map((r) => [r.day, r.n]));
 
+// Shown on the page in this order
 const GAMES = [
-    { id: 'sorted', name: 'Sorted!', url: 'https://sorted.peanutbuilds.com', binding: 'SORTED_DB', read: partyGame, gamesLabel: 'Games' },
-    { id: 'in-on-it', name: 'In On It', url: 'https://inonit.peanutbuilds.com', binding: 'IN_ON_IT_DB', read: partyGame, gamesLabel: 'Games' },
     {
         id: 'daily-battle', name: 'Daily Battle', url: 'https://battle.peanutbuilds.com', binding: 'DAILY_BATTLE_DB', read: dailyBattle,
         gamesLabel: 'Multiplayer games', adminUrl: 'https://battle.peanutbuilds.com/#admin',
         note: 'Players include the solo daily game, lessons and trainer.',
     },
+    { id: 'sorted', name: 'Sorted!', url: 'https://sorted.peanutbuilds.com', binding: 'SORTED_DB', read: partyGame, gamesLabel: 'Games' },
+    { id: 'in-on-it', name: 'In On It', url: 'https://inonit.peanutbuilds.com', binding: 'IN_ON_IT_DB', read: partyGame, gamesLabel: 'Games' },
 ];
 
 export async function getStats(env, numDays, now = Date.now()) {

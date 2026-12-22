@@ -40,7 +40,8 @@ test('reads every game by Eastern day, filling gaps with zeros', async () => {
     const { days, games } = await getStats(makeEnv(), 7, NOW);
     assert.equal(days[0], '2026-12-16');
     assert.equal(days.at(-1), '2026-12-22');
-    const [sorted, inOnIt, battle] = games;
+    assert.deepEqual(games.map((g) => g.id), ['daily-battle', 'sorted', 'in-on-it']);
+    const [battle, sorted, inOnIt] = games;
     assert.deepEqual(sorted.players, [0, 0, 0, 0, 1, 0, 2]);
     assert.deepEqual(sorted.games, [0, 0, 0, 0, 0, 0, 3]);
     assert.deepEqual(inOnIt.players, Array(7).fill(0));
@@ -52,9 +53,7 @@ test('reads every game by Eastern day, filling gaps with zeros', async () => {
 test('one failing database does not hide the others', async (t) => {
     t.mock.method(console, 'error', () => {});
     const { games } = await getStats({ ...makeEnv(), IN_ON_IT_DB: undefined }, 7, NOW);
-    assert.equal(games[1].error !== undefined, true);
-    assert.equal(games[0].error, undefined);
-    assert.equal(games[2].error, undefined);
+    assert.deepEqual(games.filter((g) => g.error).map((g) => g.id), ['in-on-it']);
 });
 
 test('needs the right password', async () => {
