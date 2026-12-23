@@ -2,6 +2,8 @@
 // game, read straight from each game's D1 database. Everything outside /api/ is
 // a static file and never reaches this Worker.
 
+import { emailNewFeedback } from './feedbackEmail.mjs';
+
 const TIMEZONE = 'America/New_York';
 const RANGES = [7, 30, 90];
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -145,6 +147,9 @@ const json = (body, status = 200) =>
     Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 
 export default {
+    // A failure shows in the Worker's logs, and the next run tries again
+    scheduled: (event, env) => emailNewFeedback(env),
+
     async fetch(request, env) {
         const url = new URL(request.url);
         if (url.pathname !== '/api/admin/stats' || request.method !== 'GET') {

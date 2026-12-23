@@ -10,7 +10,13 @@ function fakeD1(schema) {
     const sqlite = new DatabaseSync(':memory:');
     sqlite.exec(schema);
     return {
-        prepare: (sql) => ({ bind: (...params) => ({ all: async () => ({ results: sqlite.prepare(sql).all(...params) }) }) }),
+        prepare(sql) {
+            const statement = (...params) => ({
+                all: async () => ({ results: sqlite.prepare(sql).all(...params) }),
+                run: async () => { sqlite.prepare(sql).run(...params); },
+            });
+            return { ...statement(), bind: statement };
+        },
     };
 }
 const PARTY = `
@@ -115,4 +121,31 @@ test('unknown ranges use 30 days, other routes are 404', async () => {
     assert.equal((await (await call(makeEnv(), { password: 'pw', path: '/api/admin/stats?days=9999' })).json()).days.length, 30);
     assert.equal((await call(makeEnv(), { password: 'pw', path: '/api/other' })).status, 404);
     assert.equal((await call(makeEnv(), { password: 'pw', method: 'POST' })).status, 404);
+});
+
+test('new feedback is emailed once, with several messages in one email', async () => {
+    const sent = [];
+    const env = { ...makeEnv(), FEEDBACK_EMAIL: 'me@x.test', EMAIL: { send: async (email) => { sent.push(email); } } };
+    await worker.scheduled({}, env);
+    await worker.scheduled({}, env);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].to, 'me@x.test');
+    assert.equal(sent[0].subject, '3 new Sorted! feedback messages');
+    assert.ok(sent[0].text.replaceAll("\u202f", " ").includes('Fun\n- Ana, Dec 21, 4:00 PM, Solo, 3 players\n\nMore decks\n- Name deleted, Dec 22, 4:00 PM\n\nSee all'), sent[0].text);
+
+    await env.SORTED_DB.prepare("INSERT INTO feedback VALUES ('f3', '2026-12-23', '2026-12-23T01:00:00Z', 's2', 'Di', 'New one')").run();
+    await worker.scheduled({}, env);
+    assert.equal(sent.length, 2);
+    assert.equal(sent[1].subject, 'New Sorted! feedback');
+    assert.ok(sent[1].text.startsWith('New one\n- Di, Dec 22'));
+});
+
+test('a failed feedback email is sent again next time', async () => {
+    let isDown = true;
+    let sent = 0;
+    const env = { ...makeEnv(), EMAIL: { send: async () => { if (isDown) throw new Error('down'); sent++; } } };
+    await assert.rejects(worker.scheduled({}, env));
+    isDown = false;
+    await worker.scheduled({}, env);
+    assert.equal(sent, 1);
 });

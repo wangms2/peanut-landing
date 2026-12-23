@@ -10,7 +10,12 @@
     // Only /api/ reaches the Worker; everything else is a static file.
     "run_worker_first": ["/api/*"],
   },
-  // Each game's stats, only ever read here. The games own the schemas.
+  // Emails new Sorted! feedback (src/feedbackEmail.mjs) to the FEEDBACK_EMAIL secret,
+  // which must be a verified destination address in Cloudflare.
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["feedback@peanutbuilds.com"] }],
+  // Each game's stats. The games own the schemas, and this only reads them, apart from
+  // its own feedback_emails table in Sorted!'s.
   "d1_databases": [
     { "binding": "SORTED_DB", "database_name": "sorted-stats", "database_id": "813b5ea0-1457-4df0-8f7b-35f1de651faf" },
     { "binding": "IN_ON_IT_DB", "database_name": "in-on-it-stats", "database_id": "702d5041-be9b-4091-94e2-049570a06697" },
