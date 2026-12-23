@@ -178,7 +178,7 @@
 
         function recentGame(game, timezone) {
             const when = new Date(game.started_at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: timezone });
-            const rounds = game.mode === 'teams' ? `${plural(game.rounds, 'turn')} per team` : plural(game.rounds, 'round');
+            const rounds = plural(game.rounds, 'round');
             const line = (name, score, won) => el('li', { className: won ? 'won' : '' },
                 el('span', {}, name), el('span', {}, score === null ? '' : score.toLocaleString()));
             const player = (p) => line(p.name ?? 'Name deleted', p.score, p.won);
