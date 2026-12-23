@@ -6,6 +6,7 @@ const TIMEZONE = 'America/New_York';
 const RANGES = [7, 30, 90];
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RECENT_GAMES = 25;
+const RECENT_FEEDBACK = 100;
 
 const dayFormat = new Intl.DateTimeFormat('en-CA', {
     timeZone: TIMEZONE, year: 'numeric', month: '2-digit', day: '2-digit',
@@ -22,9 +23,9 @@ async function partyGame(db, firstDay) {
     return { players: toMap(players), games: toMap(games) };
 }
 
-// Sorted! also keeps a record of each game. Nicknames go blank after 30 days.
+// Sorted! also keeps a record of each game, and players' feedback. Nicknames go blank after a year.
 async function sortedDetails(db, firstDay) {
-    const [[totals], modes, moods, games, players] = await Promise.all([
+    const [[totals], modes, moods, games, players, feedback] = await Promise.all([
         rows(
             db,
             `SELECT COUNT(*) AS games, COALESCE(SUM(finished), 0) AS finished, AVG(players) AS players,
@@ -47,9 +48,19 @@ async function sortedDetails(db, firstDay) {
               ORDER BY won DESC, score DESC, seat`,
             firstDay,
         ),
+        rows(
+            db,
+            `SELECT f.sent_at, f.name, f.message, g.mode, g.players
+               FROM feedback f LEFT JOIN games g ON g.id = f.game_id
+              WHERE f.day >= ? ORDER BY f.sent_at DESC LIMIT ${RECENT_FEEDBACK}`,
+            firstDay,
+        ).catch((err) => {
+            console.error('Failed to load feedback:', err);
+            return null; // the games can still be shown
+        }),
     ]);
     return {
-        totals, modes, moods,
+        totals, modes, moods, feedback,
         recent: games.map(({ id, players: count, team_scores, ...game }) => ({
             ...game,
             count,

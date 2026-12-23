@@ -54,6 +54,8 @@
         .games [open] summary .row span:last-child::after { content: ' ▴'; }
         .games ul { list-style: none; margin: 0 0 .75rem; padding: 0; }
         .games li { display: flex; justify-content: space-between; gap: 1rem; font-variant-numeric: tabular-nums; }
+        .feedback p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+        .feedback > div { border-top: 1px solid var(--line); padding: .6rem 0; }
         .games .won { font-weight: 600; }
         .scroll { overflow-x: auto; }
         table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
@@ -176,8 +178,22 @@
             return Date.now() - Date.parse(game.started_at) < 3 * 60 * 60 * 1000 ? 'In progress' : 'Cut off';
         }
 
+        const formatTime = (time, timezone) =>
+            new Date(time).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: timezone });
+
+        function feedbackList(feedback, timezone) {
+            if (!feedback) return el('p', { role: 'alert' }, 'Could not load the feedback.');
+            if (!feedback.length) return el('p', { className: 'muted' }, 'No feedback in this range yet.');
+            return el('div', { className: 'games feedback' }, ...feedback.map((f) => el('div', {},
+                el('p', {}, f.message),
+                el('div', { className: 'muted' }, [
+                    f.name ?? 'Name deleted', formatTime(f.sent_at, timezone),
+                    ...(f.mode ? [MODES[f.mode] ?? f.mode, plural(f.players, 'player')] : []),
+                ].join(' · ')))));
+        }
+
         function recentGame(game, timezone) {
-            const when = new Date(game.started_at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: timezone });
+            const when = formatTime(game.started_at, timezone);
             const rounds = plural(game.rounds, 'round');
             const line = (name, score, won) => el('li', { className: won ? 'won' : '' },
                 el('span', {}, name), el('span', {}, score === null ? '' : score.toLocaleString()));
@@ -196,9 +212,10 @@
                 ...lists);
         }
 
-        function gameDetails({ error, totals, modes, moods, recent }, timezone) {
+        function gameDetails({ error, totals, modes, moods, recent, feedback }, timezone) {
             if (error) return el('p', { role: 'alert' }, error);
-            if (!totals.games) return el('p', { className: 'muted' }, 'No games recorded in this range yet.');
+            const comments = [el('h3', {}, 'Feedback'), feedbackList(feedback, timezone)];
+            if (!totals.games) return el('div', {}, el('p', { className: 'muted' }, 'No games recorded in this range yet.'), ...comments);
             return el('div', {},
                 el('h3', {}, 'Game details'),
                 el('dl', { className: 'stats' },
@@ -206,6 +223,7 @@
                     stat('Average length', totals.seconds === null ? '–' : minutes(totals.seconds)),
                     stat('Finished', `${totals.finished} of ${totals.games}`)),
                 el('p', { className: 'muted' }, breakdown(modes, MODES), el('br'), breakdown(moods, MOODS)),
+                ...comments,
                 el('h3', {}, 'Recent games'),
                 el('div', { className: 'games' }, ...recent.map((g) => recentGame(g, timezone))));
         }
