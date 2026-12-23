@@ -19,6 +19,10 @@ const PARTY = `
 const SORTED = `${PARTY}
     CREATE TABLE games (id TEXT PRIMARY KEY, day TEXT NOT NULL, started_at TEXT NOT NULL, players INTEGER NOT NULL, rounds INTEGER NOT NULL, mood TEXT NOT NULL, mode TEXT NOT NULL, timer INTEGER NOT NULL, seconds INTEGER, finished INTEGER NOT NULL DEFAULT 0, team_scores TEXT);
     CREATE TABLE game_players (game_id TEXT NOT NULL, seat INTEGER NOT NULL, name TEXT, score INTEGER, team INTEGER, won INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (game_id, seat)) WITHOUT ROWID;`;
+const FEEDBACK = `
+    CREATE TABLE feedback (id TEXT PRIMARY KEY, day TEXT NOT NULL, sent_at TEXT NOT NULL, game_id TEXT, name TEXT, message TEXT NOT NULL);
+    INSERT INTO feedback VALUES ('f1', '2026-12-21', '2026-12-21T21:00:00Z', 's1', 'Ana', 'Fun'), ('f2', '2026-12-22', '2026-12-22T21:00:00Z', NULL, NULL, 'More decks'),
+        ('f0', '2026-01-01', '2026-01-01T21:00:00Z', 'old', 'Zed', 'Old');`;
 const BATTLE = `
     CREATE TABLE games (id TEXT PRIMARY KEY, started_at INTEGER NOT NULL);
     CREATE TABLE players (id TEXT PRIMARY KEY, account_key TEXT);
@@ -34,7 +38,8 @@ const makeEnv = () => ({
             ('s3', '2026-12-22', '2026-12-22T21:00:00Z', 2, 1, 'new_friends', 'coop', 60, NULL, 0, NULL),
             ('old', '2026-01-01', '2026-01-01T20:00:00Z', 9, 1, 'mix', 'solo', 60, 9, 1, NULL);
         INSERT INTO game_players VALUES ('s1', 0, 'Ana', 5, NULL, 0), ('s1', 1, NULL, 9, NULL, 1), ('s1', 2, 'Cy', 7, NULL, 0),
-            ('s2', 0, 'Di', 3, 1, 0), ('old', 0, 'Zed', 1, NULL, 1);`),
+            ('s2', 0, 'Di', 3, 1, 0), ('old', 0, 'Zed', 1, NULL, 1);
+        ${FEEDBACK}`),
     IN_ON_IT_DB: fakeD1(PARTY),
     DAILY_BATTLE_DB: fakeD1(`${BATTLE}
         INSERT INTO players VALUES ('phone', 'ann'), ('laptop', 'ann'), ('guest', NULL);
@@ -75,6 +80,18 @@ test('Sorted! shows totals and the latest games in the range, best score first',
     assert.deepEqual(recent[1].teamScores, [4, 7]);
     assert.deepEqual(recent[2].players.map((p) => [p.name, p.score, p.won]), [[null, 9, 1], ['Cy', 7, 0], ['Ana', 5, 0]]);
     assert.ok(!('details' in games[2]) || games[2].details === undefined);
+});
+
+test('Sorted! shows feedback in the range, newest first, with the game it was about', async () => {
+    const { games } = await getStats(makeEnv(), 7, NOW);
+    assert.deepEqual(games[1].details.feedback.map((f) => [f.name, f.message, f.mode, f.players]), [[null, 'More decks', null, null], ['Ana', 'Fun', 'solo', 3]]);
+});
+
+test('games still show if there is no feedback table yet', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    const { games } = await getStats({ ...makeEnv(), SORTED_DB: fakeD1(SORTED) }, 7, NOW);
+    assert.equal(games[1].details.feedback, null);
+    assert.equal(games[1].details.error, undefined);
 });
 
 test('missing game records do not hide the daily chart', async (t) => {
